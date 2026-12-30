@@ -23,10 +23,21 @@ app.use('/api/tasks', require('./routes/tasks'));
 app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/dashboard', require('./routes/dashboard'));
 
+const path = require('path');
+
 // Health check route
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'ClientFlow API' });
 });
+
+// Optionally serve the production SPA from the API origin
+if (process.env.SERVE_UI === 'true') {
+  const uiDir = path.join(__dirname, '../frontend/dist');
+  app.use(express.static(uiDir));
+  app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => {
+    res.sendFile(path.join(uiDir, 'index.html'));
+  });
+}
 
 // Handle 404
 app.use((req, res) => {

@@ -36,6 +36,9 @@ export const AuthProvider = ({ children }) => {
       setUser(profile);
       return profile;
     } catch (err) {
+      if (!err.response) {
+        throw new Error('Unable to reach the server. Please check your connection and try again.');
+      }
       throw new Error(err.response?.data?.message || 'Invalid email or password');
     }
   };
@@ -48,6 +51,9 @@ export const AuthProvider = ({ children }) => {
       setUser(profile);
       return profile;
     } catch (err) {
+      if (!err.response) {
+        throw new Error('Unable to reach the server. Please check your connection and try again.');
+      }
       throw new Error(err.response?.data?.message || 'Registration failed');
     }
   };

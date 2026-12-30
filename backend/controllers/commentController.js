@@ -1,5 +1,6 @@
 const Comment = require('../models/Comment');
 const Task = require('../models/Task');
+const { createNotification } = require('./notificationController');
 
 const hasTaskAccess = (task, user) => {
   if (user.role === 'admin' || user.role === 'manager') return true;
@@ -49,6 +50,13 @@ exports.createComment = async (req, res, next) => {
 
     const populatedComment = await Comment.findById(comment._id)
       .populate('userId', 'name email');
+
+    const recipients = new Set();
+    if (task.assigneeId && task.assigneeId.toString() !== req.user.id) recipients.add(task.assigneeId.toString());
+    if (task.creatorId && task.creatorId.toString() !== req.user.id) recipients.add(task.creatorId.toString());
+    for (const userId of recipients) {
+      await createNotification(userId, `New comment on "${task.title}"`, task._id);
+    }
 
     res.status(201).json(populatedComment);
   } catch (error) {

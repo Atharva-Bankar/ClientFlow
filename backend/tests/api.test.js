@@ -107,10 +107,13 @@ test('ClientFlow API integration tests', async (t) => {
     await api(`/tasks/${task._id}`, emp2, undefined, 403);
     await api(`/tasks/${task._id}/comments`, emp2, { content: 'Blocked' }, 403);
 
-    // emp1 can update status and comment
+    // emp1 can update status and comment (and manager gets notified)
     const updated = await api(`/tasks/${task._id}`, emp1, { status: 'completed' }, 200, 'PUT');
     assert.equal(updated.status, 'completed');
     const comment = await api(`/tasks/${task._id}/comments`, emp1, { content: 'Done!' }, 201);
+    const mgrNotifs = await api('/notifications', manager);
+    assert.ok(mgrNotifs.some((n) => n.message.includes('New comment')));
+    await api('/notifications', manager, undefined, 200, 'PUT');
     await api(`/tasks/comments/${comment._id}`, emp2, undefined, 403, 'DELETE');
     await api(`/tasks/comments/${comment._id}`, emp1, undefined, 200, 'DELETE');
 

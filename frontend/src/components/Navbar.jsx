@@ -1,12 +1,35 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import api from '../services/api';
 
 const Navbar = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [showNotifs, setShowNotifs] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const notifRef = useRef(null);
+
+  const unreadCount = notifications.filter((n) => !n.isRead).length;
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    api.get('/notifications')
+      .then(({ data }) => { if (active) setNotifications(Array.isArray(data) ? data : []); })
+      .catch(() => { /* silent */ });
+    return () => { active = false; };
+  }, [user, location.pathname]);
+
+  useEffect(() => {
+    const onOutside = (e) => {
+      if (notifRef.current && !notifRef.current.contains(e.target)) setShowNotifs(false);
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, []);
 
   if (!user) return null;
 
@@ -25,6 +48,20 @@ const Navbar = () => {
     ...(user.role === 'admin' ? [{ to: '/users', label: 'Users' }] : []),
     { to: '/profile', label: 'Profile' },
   ];
+
+  const handleMarkRead = async (id) => {
+    try {
+      await api.put(`/notifications/${id}`);
+      setNotifications((prev) => prev.map((n) => (n._id === id ? { ...n, isRead: true } : n)));
+    } catch { /* silent */ }
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      await api.put('/notifications');
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    } catch { /* silent */ }
+  };
 
   const handleLogout = () => {
     logout();
@@ -60,27 +97,76 @@ const Navbar = () => {
             </div>
           </div>
 
-          <div className="hidden md:flex items-center space-x-3">
-            <span className="text-xs uppercase tracking-wide px-2 py-1 rounded-full bg-gray-100 text-gray-600 font-semibold">
-              {user.role}
-            </span>
-            <span className="text-sm text-gray-700">{user.name}</span>
+          <div className="flex items-center space-x-2 sm:space-x-3">
+            <div className="relative" ref={notifRef}>
+              <button
+                type="button"
+                aria-label="Notifications"
+                onClick={() => setShowNotifs((v) => !v)}
+                className="relative px-2.5 py-1.5 rounded-md text-sm text-gray-600 hover:bg-gray-100"
+              >
+                <span aria-hidden="true">🔔</span>
+                {unreadCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold text-white bg-red-500 rounded-full">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
+              </button>
+              {showNotifs && (
+                <div className="absolute right-0 mt-2 w-80 bg-white border border-gray-200 rounded-lg shadow-lg z-40 overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-gray-100 flex justify-between items-center">
+                    <span className="text-sm font-semibold text-gray-900">Notifications</span>
+                    {unreadCount > 0 && (
+                      <button type="button" onClick={handleMarkAllRead} className="text-xs text-indigo-600 hover:underline">
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-72 overflow-y-auto divide-y divide-gray-100">
+                    {notifications.length === 0 ? (
+                      <div className="p-4 text-center text-xs text-gray-500">No notifications yet.</div>
+                    ) : (
+                      notifications.slice(0, 10).map((n) => (
+                        <button
+                          key={n._id}
+                          type="button"
+                          onClick={() => !n.isRead && handleMarkRead(n._id)}
+                          className={`w-full text-left px-4 py-3 text-xs ${n.isRead ? 'bg-white text-gray-600' : 'bg-indigo-50 text-gray-900 font-medium'}`}
+                        >
+                          <div>{n.message}</div>
+                          <div className="text-[11px] text-gray-400 mt-1">
+                            {new Date(n.createdAt).toLocaleString()}
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="hidden md:flex items-center space-x-3">
+              <span className="text-xs uppercase tracking-wide px-2 py-1 rounded-full bg-gray-100 text-gray-600 font-semibold">
+                {user.role}
+              </span>
+              <span className="text-sm text-gray-700">{user.name}</span>
+              <button
+                onClick={handleLogout}
+                className="px-3 py-1.5 text-sm bg-red-500 text-white rounded-md hover:bg-red-600"
+              >
+                Logout
+              </button>
+            </div>
+
             <button
-              onClick={handleLogout}
-              className="px-3 py-1.5 text-sm bg-red-500 text-white rounded-md hover:bg-red-600"
+              type="button"
+              className="md:hidden px-2 py-1 rounded-md text-gray-600 hover:bg-gray-100"
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-label="Toggle menu"
             >
-              Logout
+              {menuOpen ? 'Close' : 'Menu'}
             </button>
           </div>
-
-          <button
-            type="button"
-            className="md:hidden px-2 py-1 rounded-md text-gray-600 hover:bg-gray-100"
-            onClick={() => setMenuOpen((v) => !v)}
-            aria-label="Toggle menu"
-          >
-            {menuOpen ? 'Close' : 'Menu'}
-          </button>
         </div>
 
         {menuOpen && (

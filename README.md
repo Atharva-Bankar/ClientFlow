@@ -4,6 +4,18 @@
 
 ---
 
+## Screenshots
+
+| Admin Dashboard | Calendar & Focus Planner |
+|---|---|
+| ![Admin Dashboard](docs/admin-dashboard.png) | ![Calendar & Focus Planner](docs/planner-focus.png) |
+
+| Tasks & Comments | Team Management |
+|---|---|
+| ![Tasks & Comments](docs/tasks-comments.png) | ![Team Management](docs/teams.png) |
+
+---
+
 ## Key Features
 
 - **Real JWT Authentication & RBAC**:
@@ -138,10 +150,16 @@ Verified test scenarios:
 
 ---
 
+- **In-App Notifications**:
+  - Automatic MongoDB notifications created when a task is assigned or commented on.
+  - Responsive Navbar bell dropdown with unread badge, mark-as-read, and mark-all-read support.
+- **Disposable Local Demo (`backend/local.cjs`)**:
+  - Serves the built SPA and API against an in-memory MongoDB database without touching `.env` or live databases (when `mongodb-memory-server-core` is available).
+
 ## Known Limitations
 
 - The legacy Prisma/PostgreSQL scaffold and duplicate `.tsx` frontend files were archived locally and excluded via `.gitignore` in favor of the unified MongoDB + React/Vite `.jsx` stack.
-- Backend notification endpoints are implemented, while the UI does not yet include a notification bell dropdown.
+- Notifications refresh on navigation and dropdown interaction over REST (no WebSocket push yet).
 
 ---
 

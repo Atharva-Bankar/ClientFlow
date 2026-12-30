@@ -2,6 +2,7 @@ const Task = require('../models/Task');
 const User = require('../models/User');
 const Team = require('../models/Team');
 const Comment = require('../models/Comment');
+const { createNotification } = require('./notificationController');
 
 const ALLOWED_STATUSES = ['todo', 'inProgress', 'completed'];
 const ALLOWED_PRIORITIES = ['low', 'medium', 'high'];
@@ -122,6 +123,10 @@ exports.createTask = async (req, res, next) => {
       .populate('creatorId', 'name email')
       .populate('teamId', 'name');
 
+    if (assigneeId && assigneeId.toString() !== req.user.id) {
+      await createNotification(assigneeId, `New task assigned: "${title}"`, task._id);
+    }
+
     res.status(201).json(populatedTask);
   } catch (error) {
     next(error);
@@ -173,6 +178,7 @@ exports.updateTask = async (req, res, next) => {
       return res.status(403).json({ message: 'Assignees may only update task status' });
     }
 
+    const previousAssignee = task.assigneeId?.toString() || null;
     if (privileged) {
       if (req.body.assigneeId !== undefined) {
         if (req.body.assigneeId) {
@@ -201,6 +207,11 @@ exports.updateTask = async (req, res, next) => {
       .populate('assigneeId', 'name email')
       .populate('creatorId', 'name email')
       .populate('teamId', 'name');
+
+    const nextAssignee = task.assigneeId?.toString() || null;
+    if (nextAssignee && nextAssignee !== previousAssignee && nextAssignee !== req.user.id) {
+      await createNotification(nextAssignee, `Task assigned to you: "${task.title}"`, task._id);
+    }
 
     res.json(populatedTask);
   } catch (error) {
