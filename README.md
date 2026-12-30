@@ -1,5 +1,7 @@
 # ClientFlow — Task, Calendar & Team Management Platform
 
+[![CI](https://github.com/Atharva-Bankar/ClientFlow/actions/workflows/ci.yml/badge.svg)](https://github.com/Atharva-Bankar/ClientFlow/actions/workflows/ci.yml)
+
 **ClientFlow** is a full-stack task, calendar, and team management web application built with **React**, **Vite**, **Tailwind CSS**, **Node.js**, **Express 5**, and **MongoDB (Mongoose 8)**. It consolidates role-based dashboards (`admin`, `manager`, `employee`), task CRUD with comments, team management, user role administration, and a 14-day calendar planner with a built-in Focus Mode timer.
 
 ---
