@@ -1,11 +1,7 @@
-import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import './index.css';
-
-// Components
+import { AuthProvider, useAuth } from './context/AuthContext';
 import Navbar from './components/Navbar';
-
-// Pages
 import Login from './pages/Login';
 import Register from './pages/Register';
 import AdminDashboard from './pages/AdminDashboard';
@@ -13,46 +9,67 @@ import ManagerDashboard from './pages/ManagerDashboard';
 import EmployeeDashboard from './pages/EmployeeDashboard';
 import TaskList from './pages/TaskList';
 import TaskForm from './pages/TaskForm';
+import Planner from './pages/Planner';
 import UserManagement from './pages/UserManagement';
 import TeamManagement from './pages/TeamManagement';
 import Profile from './pages/Profile';
 
-// Context
-import { AuthProvider } from './context/AuthContext';
+const ProtectedRoute = ({ children, roles }) => {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return <div className="p-8 text-center text-gray-500">Loading workspace...</div>;
+  }
+  if (!user) return <Navigate to="/login" replace />;
+  if (roles && !roles.includes(user.role)) return <Navigate to="/dashboard" replace />;
+  return children;
+};
+
+const PublicRoute = ({ children }) => {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return <div className="p-8 text-center text-gray-500">Loading workspace...</div>;
+  }
+  if (user) return <Navigate to="/dashboard" replace />;
+  return children;
+};
+
+const DashboardRedirect = () => {
+  const { user } = useAuth();
+  if (user?.role === 'admin') return <Navigate to="/admin/dashboard" replace />;
+  if (user?.role === 'manager') return <Navigate to="/manager/dashboard" replace />;
+  return <Navigate to="/employee/dashboard" replace />;
+};
 
 function App() {
   return (
     <AuthProvider>
       <Router>
-        <Navbar />
-        <Routes>
-          {/* Auth routes */}
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
+        <div className="min-h-screen bg-gray-50">
+          <Navbar />
+          <main className="max-w-7xl mx-auto">
+            <Routes>
+              <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
+              <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
 
-          {/* Protected routes */}
-          <Route
-            element={
-              <></> // Placeholder for protected routes element
-            }
-          >
-            <Route path="/" element={<Navigate replace to="/dashboard" />}/>
-            <Route path="/dashboard" element={<AdminDashboard />} />
-            <Route path="/admin/dashboard" element={<AdminDashboard />} />
-            <Route path="/manager/dashboard" element={<ManagerDashboard />} />
-            <Route path="/employee/dashboard" element={<EmployeeDashboard />} />
+              <Route path="/" element={<ProtectedRoute><DashboardRedirect /></ProtectedRoute>} />
+              <Route path="/dashboard" element={<ProtectedRoute><DashboardRedirect /></ProtectedRoute>} />
+              <Route path="/admin/dashboard" element={<ProtectedRoute roles={['admin']}><AdminDashboard /></ProtectedRoute>} />
+              <Route path="/manager/dashboard" element={<ProtectedRoute roles={['admin', 'manager']}><ManagerDashboard /></ProtectedRoute>} />
+              <Route path="/employee/dashboard" element={<ProtectedRoute><EmployeeDashboard /></ProtectedRoute>} />
 
-            {/* Task management */}
-            <Route path="/tasks" element={<TaskList />} />
-            <Route path="/tasks/create" element={<TaskForm />} />
-            <Route path="/tasks/edit/:id" element={<TaskForm />} />
+              <Route path="/planner" element={<ProtectedRoute><Planner /></ProtectedRoute>} />
+              <Route path="/tasks" element={<ProtectedRoute><TaskList /></ProtectedRoute>} />
+              <Route path="/tasks/create" element={<ProtectedRoute><TaskForm /></ProtectedRoute>} />
+              <Route path="/tasks/edit/:id" element={<ProtectedRoute><TaskForm /></ProtectedRoute>} />
 
-            {/* Management */}
-            <Route path="/users" element={<UserManagement />} />
-            <Route path="/teams" element={<TeamManagement />} />
-            <Route path="/profile" element={<Profile />} />
-          </Route>
-        </Routes>
+              <Route path="/teams" element={<ProtectedRoute roles={['admin', 'manager']}><TeamManagement /></ProtectedRoute>} />
+              <Route path="/users" element={<ProtectedRoute roles={['admin']}><UserManagement /></ProtectedRoute>} />
+              <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </main>
+        </div>
       </Router>
     </AuthProvider>
   );

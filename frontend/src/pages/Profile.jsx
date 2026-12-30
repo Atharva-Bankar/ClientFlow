@@ -1,60 +1,32 @@
-import React, { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 
 const Profile = () => {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
   const navigate = useNavigate();
-  const [formData, setFormData] = useState({
-    name: user.name || '',
-    email: user.email || ''
-  });
-  const [passwordForm, setPasswordForm] = useState({
-    currentPassword: '',
-    newPassword: '',
-    confirmPassword: ''
-  });
+  const [formData, setFormData] = useState({ name: '', email: '' });
+  const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [success, setSuccess] = useState(null);
-  const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
 
   useEffect(() => {
-    // Initialize form with current user data
-    setFormData({
-      name: user.name || '',
-      email: user.email || ''
-    });
+    if (user) {
+      setFormData({ name: user.name || '', email: user.email || '' });
+    }
   }, [user]);
-
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: value
-    }));
-  };
-
-  const handlePasswordChange = (e) => {
-    const { name, value } = e.target;
-    setPasswordForm(prev => ({
-      ...prev,
-      [name]: value
-    }));
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
-    setError(null);
-    setSuccess(null);
-
+    setError('');
+    setSuccess('');
     try {
-      const response = await api.put(`/users/${user._id}`, formData);
-      setSuccess('Profile updated successfully!');
-      // Update user in context
-      // In a real app, you might want to refresh the user data
+      await api.put(`/users/${user._id}`, { name: formData.name.trim(), email: formData.email.trim() });
+      await refreshUser();
+      setSuccess('Profile updated successfully.');
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to update profile');
     } finally {
@@ -64,35 +36,24 @@ const Profile = () => {
 
   const handlePasswordSubmit = async (e) => {
     e.preventDefault();
-    setLoading(true);
-    setError(null);
-    setSuccess(null);
-
-    // Validate passwords
+    setError('');
+    setSuccess('');
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
       setError('New passwords do not match');
-      setLoading(false);
       return;
     }
-
+    if (passwordForm.newPassword.length < 6) {
+      setError('New password must be at least 6 characters');
+      return;
+    }
+    setLoading(true);
     try {
-      // First verify current password
-      const loginResponse = await api.post('/auth/login', {
-        email: user.email,
-        password: passwordForm.currentPassword
+      await api.put('/auth/change-password', {
+        currentPassword: passwordForm.currentPassword,
+        newPassword: passwordForm.newPassword,
       });
-
-      // If login successful, update password
-      const response = await api.put(`/users/${user._id}/password`, {
-        password: passwordForm.newPassword
-      });
-
-      setSuccess('Password updated successfully!');
-      setPasswordForm({
-        currentPassword: '',
-        newPassword: '',
-        confirmPassword: ''
-      });
+      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      setSuccess('Password updated successfully.');
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to update password');
     } finally {
@@ -100,176 +61,86 @@ const Profile = () => {
     }
   };
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
-  };
-
   return (
-    <div className="p-6">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold">Profile</h1>
-        <p className="text-gray-600">Manage your account settings</p>
+    <div className="p-6 max-w-2xl mx-auto space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900">Profile &amp; Security</h1>
+        <p className="text-sm text-gray-600">Role: <strong className="capitalize">{user?.role}</strong></p>
       </div>
 
-      {error && (
-        <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-md text-sm text-red-800">
-          {error}
+      {error && <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded-md text-sm text-red-700">{error}</div>}
+      {success && <div className="p-3 bg-green-50 border border-green-200 rounded-md text-sm text-green-700">{success}</div>}
+
+      <form onSubmit={handleSubmit} className="bg-white p-6 rounded-lg shadow-sm border border-gray-200 space-y-4">
+        <h2 className="text-lg font-semibold text-gray-900">Account Details</h2>
+        <div>
+          <label htmlFor="profile-name" className="block text-sm font-medium text-gray-700 mb-1">Full Name</label>
+          <input
+            id="profile-name"
+            type="text"
+            required
+            value={formData.name}
+            onChange={(e) => setFormData((p) => ({ ...p, name: e.target.value }))}
+            className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+          />
         </div>
-      )}
-
-      {success && (
-        <div className="mb-4 p-4 bg-green-50 border border-green-200 rounded-md text-sm text-green-800">
-          {success}
+        <div>
+          <label htmlFor="profile-email" className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+          <input
+            id="profile-email"
+            type="email"
+            required
+            value={formData.email}
+            onChange={(e) => setFormData((p) => ({ ...p, email: e.target.value }))}
+            className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+          />
         </div>
-      )}
+        <button type="submit" disabled={loading} className="px-4 py-2 bg-indigo-600 text-white text-sm rounded-md hover:bg-indigo-700 disabled:opacity-50">
+          {loading ? 'Saving...' : 'Save Changes'}
+        </button>
+      </form>
 
-      <div className="bg-white rounded-lg shadow overflow-hidden">
-        {/* Profile Info Section */}
-        <div className="px-6 py-4 border-b border-gray-200">
-          <h2 className="text-lg font-semibold mb-4">Profile Information</h2>
-          <form className="space-y-6" onSubmit={handleSubmit}>
-            <div>
-              <label htmlFor="name" className="block text-sm font-medium text-gray-700 mb-2">
-                Full Name
-              </label>
-              <input
-                id="name"
-                name="name"
-                type="text"
-                required
-                className="appearance-none block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
-                placeholder="Enter your full name"
-                value={formData.name}
-                onChange={handleChange}
-              />
-            </div>
+      <form onSubmit={handlePasswordSubmit} className="bg-white p-6 rounded-lg shadow-sm border border-gray-200 space-y-4">
+        <h2 className="text-lg font-semibold text-gray-900">Change Password</h2>
+        <input
+          type="password"
+          required
+          placeholder="Current password"
+          value={passwordForm.currentPassword}
+          onChange={(e) => setPasswordForm((p) => ({ ...p, currentPassword: e.target.value }))}
+          className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+        />
+        <input
+          type="password"
+          required
+          minLength={6}
+          placeholder="New password (min 6 characters)"
+          value={passwordForm.newPassword}
+          onChange={(e) => setPasswordForm((p) => ({ ...p, newPassword: e.target.value }))}
+          className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+        />
+        <input
+          type="password"
+          required
+          placeholder="Confirm new password"
+          value={passwordForm.confirmPassword}
+          onChange={(e) => setPasswordForm((p) => ({ ...p, confirmPassword: e.target.value }))}
+          className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+        />
+        <button type="submit" disabled={loading} className="px-4 py-2 bg-gray-900 text-white text-sm rounded-md hover:bg-gray-800 disabled:opacity-50">
+          Update Password
+        </button>
+      </form>
 
-            <div>
-              <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-2">
-                Email Address
-              </label>
-              <input
-                id="email"
-                name="email"
-                type="email"
-                required
-                className="appearance-none block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
-                placeholder="Enter your email address"
-                value={formData.email}
-                onChange={handleChange}
-              />
-            </div>
-
-            <div className="flex items-center justify-between">
-              <button
-                type="submit"
-                className="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700 disabled:opacity-50"
-                disabled={loading}
-              >
-                {loading ? 'Saving...' : 'Save Changes'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowPasswordForm(true)}
-                className="px-4 py-2 text-sm font-medium text-gray-600 hover:text-gray-900"
-              >
-                Change Password
-              </button>
-            </div>
-          </form>
-        </div>
-
-        {/* Password Change Section */}
-        {showPasswordForm && (
-          <div className="px-6 py-4 border-t border-gray-200">
-            <h2 className="text-lg font-semibold mb-4">Change Password</h2>
-            <form className="space-y-6" onSubmit={handlePasswordSubmit}>
-              <div>
-                <label htmlFor="currentPassword" className="block text-sm font-medium text-gray-700 mb-2">
-                  Current Password
-                </label>
-                <input
-                  id="currentPassword"
-                  name="currentPassword"
-                  type="password"
-                  required
-                  className="appearance-none block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
-                  placeholder="Enter your current password"
-                  value={passwordForm.currentPassword}
-                  onChange={handlePasswordChange}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="newPassword" className="block text-sm font-medium text-gray-700 mb-2">
-                  New Password
-                </label>
-                <input
-                  id="newPassword"
-                  name="newPassword"
-                  type="password"
-                  required
-                  className="appearance-none block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
-                  placeholder="Enter your new password"
-                  value={passwordForm.newPassword}
-                  onChange={handlePasswordChange}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="confirmPassword" className="block text-sm font-medium text-gray-700 mb-2">
-                  Confirm New Password
-                </label>
-                <input
-                  id="confirmPassword"
-                  name="confirmPassword"
-                  type="password"
-                  required
-                  className="appearance-none block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
-                  placeholder="Confirm your new password"
-                  value={passwordForm.confirmPassword}
-                  onChange={handlePasswordChange}
-                />
-              </div>
-
-              <div className="flex items-center justify-between">
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700 disabled:opacity-50"
-                  disabled={loading}
-                >
-                  {loading ? 'Saving...' : 'Change Password'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowPasswordForm(false)}
-                  className="ml-4 px-4 py-2 text-sm font-medium text-gray-600 hover:text-gray-900"
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
-
-        {/* Logout Section */}
-        <div className="px-6 py-4 border-t border-gray-200">
-          <div className="flex justify-between items-center">
-            <div>
-              <h2 className="text-lg font-semibold mb-2">Account</h2>
-              <p className="text-sm text-gray-500">
-                You're signed in as <strong className="text-gray-900">{user.email}</strong>
-              </p>
-            </div>
-            <button
-              onClick={handleLogout}
-              className="px-4 py-2 bg-red-50 text-red-600 hover:bg-red-600 hover:text-white rounded"
-            >
-              Sign Out
-            </button>
-          </div>
-        </div>
+      <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-200 flex justify-between items-center">
+        <span className="text-sm text-gray-600">Signed in as <strong>{user?.email}</strong></span>
+        <button
+          type="button"
+          onClick={() => { logout(); navigate('/login'); }}
+          className="px-4 py-2 bg-red-50 text-red-600 hover:bg-red-600 hover:text-white text-sm rounded-md"
+        >
+          Sign Out
+        </button>
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 
@@ -6,84 +7,72 @@ const EmployeeDashboard = () => {
   const { user } = useAuth();
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  // Only employees can access this (though admins/managers could too if needed)
-  // For simplicity, we'll allow all authenticated users to see their personal dashboard
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    const fetchStats = async () => {
-      try {
-        setLoading(true);
-        const response = await api.get('/dashboard/employee');
-        setStats(response.data);
-      } catch (err) {
-        setError('Failed to load dashboard data');
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    };
+    let active = true;
+    api.get('/dashboard/employee')
+      .then(({ data }) => { if (active) setStats(data); })
+      .catch(() => { if (active) setError('Failed to load dashboard data'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [user?._id]);
 
-    fetchStats();
-  }, [user.id]); // Refetch when user changes
-
-  if (loading) {
-    return <div className="p-6">Loading dashboard...</div>;
-  }
-
-  if (error) {
-    return <div className="p-6 text-red-500">{error}</div>;
-  }
-
-  if (!stats) {
-    return <div className="p-6">No data available</div>;
-  }
+  if (loading) return <div className="p-6 text-gray-500">Loading dashboard...</div>;
+  if (error) return <div className="p-6 text-red-600">{error}</div>;
+  if (!stats) return <div className="p-6 text-gray-500">No data available.</div>;
 
   return (
-    <div className="p-6">
-      <h1 className="text-2xl font-bold mb-4">My Dashboard</h1>
-
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <div className="bg-white p-4 rounded-lg shadow">
-          <h3 className="text-lg font-semibold mb-2">My Tasks</h3>
-          <p className="text-3xl font-bold text-indigo-600">{stats.stats.totalTasks}</p>
+    <div className="p-6 space-y-6">
+      <div className="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">My Dashboard</h1>
+          <p className="text-sm text-gray-600">Welcome back, {user?.name}</p>
         </div>
-
-        <div className="bg-white p-4 rounded-lg shadow">
-          <h3 className="text-lg font-semibold mb-2">Completed</h3>
-          <p className="text-3xl font-bold text-green-600">{stats.stats.completedTasks}</p>
-        </div>
-
-        <div className="bg-white p-4 rounded-lg shadow">
-          <h3 className="text-lg font-semibold mb-2">In Progress</h3>
-          <p className="text-3xl font-bold text-yellow-600">{stats.stats.inProgressTasks}</p>
-        </div>
-
-        <div className="bg-white p-4 rounded-lg shadow">
-          <h3 className="text-lg font-semibold mb-2">Overdue</h3>
-          <p className="text-3xl font-bold text-red-600">{stats.stats.overdueTasks}</p>
+        <div className="flex gap-2">
+          <Link to="/planner" className="px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm rounded-md hover:bg-gray-50">
+            Open Planner &amp; Focus
+          </Link>
+          <Link to="/tasks/create" className="px-4 py-2 bg-indigo-600 text-white text-sm rounded-md hover:bg-indigo-700">
+            New Task
+          </Link>
         </div>
       </div>
 
-      {/* Tasks by status section */}
-      <div className="mt-8">
-        <h2 className="text-xl font-bold mb-4">My Tasks by Status</h2>
-        <div className="space-y-4">
-          {['todo', 'inProgress', 'completed'].map((status) => {
-            const count = stats.charts.tasksByStatus?.find(item => item._id === status)?.count || 0;
-            const label = status.charAt(0).toUpperCase() + status.slice(1).replace(/([A-Z])/g, ' $1');
-            const bgColor = status === 'todo' ? 'bg-blue-50' : status === 'inProgress' ? 'bg-yellow-50' : 'bg-green-50';
-            const textColor = status === 'todo' ? 'text-blue-600' : status === 'inProgress' ? 'text-yellow-600' : 'text-green-600';
-
-            return (
-              <div key={status} className={`${bgColor} p-4 rounded-lg flex justify-between items-center`}>
-                <span className="font-medium">{label}</span>
-                <span className={`font-bold text-2xl ${textColor}`}>{count}</span>
-              </div>
-            );
-          })}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="bg-white p-5 rounded-lg shadow-sm border border-gray-200">
+          <h3 className="text-sm font-medium text-gray-500">My Tasks</h3>
+          <p className="text-3xl font-bold text-indigo-600 mt-1">{stats.stats.totalTasks}</p>
         </div>
+        <div className="bg-white p-5 rounded-lg shadow-sm border border-gray-200">
+          <h3 className="text-sm font-medium text-gray-500">Completed</h3>
+          <p className="text-3xl font-bold text-green-600 mt-1">{stats.stats.completedTasks}</p>
+        </div>
+        <div className="bg-white p-5 rounded-lg shadow-sm border border-gray-200">
+          <h3 className="text-sm font-medium text-gray-500">In Progress</h3>
+          <p className="text-3xl font-bold text-amber-600 mt-1">{stats.stats.inProgressTasks}</p>
+        </div>
+        <div className="bg-white p-5 rounded-lg shadow-sm border border-gray-200">
+          <h3 className="text-sm font-medium text-gray-500">Overdue</h3>
+          <p className="text-3xl font-bold text-red-600 mt-1">{stats.stats.overdueTasks}</p>
+        </div>
+      </div>
+
+      <div className="bg-white p-5 rounded-lg shadow-sm border border-gray-200 space-y-3">
+        <h2 className="text-base font-semibold text-gray-900">Tasks by Status</h2>
+        {[
+          { key: 'todo', label: 'To Do', bg: 'bg-blue-50', text: 'text-blue-700' },
+          { key: 'inProgress', label: 'In Progress', bg: 'bg-amber-50', text: 'text-amber-700' },
+          { key: 'completed', label: 'Completed', bg: 'bg-green-50', text: 'text-green-700' },
+        ].map(({ key, label, bg, text }) => {
+          const count = stats.charts.tasksByStatus?.find((item) => item._id === key)?.count || 0;
+          return (
+            <div key={key} className={`${bg} p-4 rounded-lg flex justify-between items-center`}>
+              <span className="font-medium text-gray-800">{label}</span>
+              <span className={`font-bold text-2xl ${text}`}>{count}</span>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

@@ -1,248 +1,293 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 
+const STATUS_LABELS = { todo: 'To Do', inProgress: 'In Progress', completed: 'Completed' };
+
 const TaskList = () => {
   const { user } = useAuth();
+  const isPrivileged = user?.role === 'admin' || user?.role === 'manager';
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [filters, setFilters] = useState({
-    status: '',
-    priority: '',
-    assignee: '',
-    creator: '',
-    team: ''
-  });
-  const navigate = useNavigate();
+  const [error, setError] = useState('');
+  const [filters, setFilters] = useState({ status: '', priority: '', search: '' });
+  const [activeCommentsTask, setActiveCommentsTask] = useState(null);
+  const [comments, setComments] = useState([]);
+  const [commentText, setCommentText] = useState('');
+
+  const fetchTasks = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const params = {};
+      if (filters.status) params.status = filters.status;
+      if (filters.priority) params.priority = filters.priority;
+      const { data } = await api.get('/tasks', { params });
+      setTasks(data);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to load tasks');
+    } finally {
+      setLoading(false);
+    }
+  }, [filters.status, filters.priority]);
 
   useEffect(() => {
-    const fetchTasks = async () => {
-      try {
-        setLoading(true);
-        const queryParams = new URLSearchParams();
-        Object.keys(filters).forEach(key => {
-          if (filters[key]) {
-            queryParams.append(key, filters[key]);
-          }
-        });
-
-        const response = await api.get(`/tasks?${queryParams.toString()}`);
-        setTasks(response.data);
-      } catch (err) {
-        setError('Failed to load tasks');
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
     fetchTasks();
-  }, [filters, user.id]); // Refetch when filters or user changes
+  }, [fetchTasks]);
 
-  const handleFilterChange = (e) => {
-    const { name, value } = e.target;
-    setFilters(prev => ({
-      ...prev,
-      [name]: value
-    }));
-  };
-
-  const handleResetFilters = () => {
-    setFilters({
-      status: '',
-      priority: '',
-      assignee: '',
-      creator: '',
-      team: ''
-    });
-  };
-
-  const handleDeleteTask = async (id) => {
-    if (window.confirm('Are you sure you want to delete this task?')) {
-      try {
-        await api.delete(`/tasks/${id}`);
-        // Remove deleted task from local state
-        setTasks(tasks.filter(task => task._id !== id));
-      } catch (err) {
-        setError('Failed to delete task');
-        console.error(err);
-      }
+  const handleStatusChange = async (taskId, status) => {
+    try {
+      const { data } = await api.put(`/tasks/${taskId}`, { status });
+      setTasks((prev) => prev.map((t) => (t._id === taskId ? data : t)));
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to update status');
     }
   };
 
-  if (loading) {
-    return <div className="p-6">Loading tasks...</div>;
-  }
+  const handleDeleteTask = async (id) => {
+    if (!window.confirm('Delete this task and its comments?')) return;
+    try {
+      await api.delete(`/tasks/${id}`);
+      setTasks((prev) => prev.filter((t) => t._id !== id));
+      if (activeCommentsTask === id) {
+        setActiveCommentsTask(null);
+        setComments([]);
+      }
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to delete task');
+    }
+  };
 
-  if (error) {
-    return <div className="p-6 text-red-500">{error}</div>;
-  }
+  const toggleComments = async (taskId) => {
+    if (activeCommentsTask === taskId) {
+      setActiveCommentsTask(null);
+      setComments([]);
+      return;
+    }
+    try {
+      const { data } = await api.get(`/tasks/${taskId}/comments`);
+      setComments(data);
+      setActiveCommentsTask(taskId);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to load comments');
+    }
+  };
+
+  const handleAddComment = async (e, taskId) => {
+    e.preventDefault();
+    if (!commentText.trim()) return;
+    try {
+      const { data } = await api.post(`/tasks/${taskId}/comments`, { content: commentText.trim() });
+      setComments((prev) => [data, ...prev]);
+      setCommentText('');
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to post comment');
+    }
+  };
+
+  const handleDeleteComment = async (commentId) => {
+    try {
+      await api.delete(`/tasks/comments/${commentId}`);
+      setComments((prev) => prev.filter((c) => c._id !== commentId));
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to delete comment');
+    }
+  };
+
+  const visibleTasks = filters.search.trim()
+    ? tasks.filter(
+        (t) =>
+          t.title.toLowerCase().includes(filters.search.toLowerCase()) ||
+          (t.description || '').toLowerCase().includes(filters.search.toLowerCase())
+      )
+    : tasks;
 
   return (
-    <div className="p-6">
-      <div className="flex justify-between items-center mb-6">
-        <h1 className="text-2xl font-bold">Tasks</h1>
-        <div className="flex space-x-3">
-          <Link to="/tasks/create" className="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700">
-            New Task
-          </Link>
-          <button
-            onClick={handleResetFilters}
-            className="px-4 py-2 bg-gray-200 text-gray-800 rounded hover:bg-gray-300"
-          >
-            Reset Filters
-          </button>
+    <div className="p-6 space-y-6">
+      <div className="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Tasks</h1>
+          <p className="text-sm text-gray-600">
+            {isPrivileged ? 'Manage team tasks, assignments, and comments' : 'View your assigned and personal tasks'}
+          </p>
         </div>
+        <Link to="/tasks/create" className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-md hover:bg-indigo-700">
+          + New Task
+        </Link>
       </div>
 
-      {/* Filters */}
-      <div className="mb-6 p-4 bg-white rounded-lg shadow">
-        <h2 className="text-lg font-semibold mb-4">Filters</h2>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
-            <select
-              name="status"
-              value={filters.status}
-              onChange={handleFilterChange}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="">All Statuses</option>
-              <option value="todo">To Do</option>
-              <option value="inProgress">In Progress</option>
-              <option value="completed">Completed</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Priority</label>
-            <select
-              name="priority"
-              value={filters.priority}
-              onChange={handleFilterChange}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="">All Priorities</option>
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Assignee</label>
-            <select
-              name="assignee"
-              value={filters.assignee}
-              onChange={handleFilterChange}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="">All Assignees</option>
-              {/* In a real app, this would be populated with user options */}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Creator</label>
-            <select
-              name="creator"
-              value={filters.creator}
-              onChange={handleFilterChange}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="">All Creators</option>
-              {/* In a real app, this would be populated with user options */}
-            </select>
-          </div>
+      {error && (
+        <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded-md text-sm text-red-700 flex justify-between">
+          <span>{error}</span>
+          <button onClick={() => setError('')} className="font-semibold">Dismiss</button>
         </div>
+      )}
+
+      <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200 grid grid-cols-1 gap-3 md:grid-cols-4">
+        <input
+          type="text"
+          placeholder="Search title or description..."
+          value={filters.search}
+          onChange={(e) => setFilters((p) => ({ ...p, search: e.target.value }))}
+          className="px-3 py-2 border border-gray-300 rounded-md text-sm"
+        />
+        <select
+          value={filters.status}
+          onChange={(e) => setFilters((p) => ({ ...p, status: e.target.value }))}
+          className="px-3 py-2 border border-gray-300 rounded-md text-sm"
+        >
+          <option value="">All Statuses</option>
+          <option value="todo">To Do</option>
+          <option value="inProgress">In Progress</option>
+          <option value="completed">Completed</option>
+        </select>
+        <select
+          value={filters.priority}
+          onChange={(e) => setFilters((p) => ({ ...p, priority: e.target.value }))}
+          className="px-3 py-2 border border-gray-300 rounded-md text-sm"
+        >
+          <option value="">All Priorities</option>
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+        </select>
+        <button
+          onClick={() => setFilters({ status: '', priority: '', search: '' })}
+          className="px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm rounded-md"
+        >
+          Reset Filters
+        </button>
       </div>
 
-      {/* Tasks List */}
-      <div className="bg-white rounded-lg shadow overflow-hidden">
-        {tasks.length === 0 ? (
-          <div className="p-8 text-center text-gray-500">
-            <p className="mb-2">No tasks found</p>
-            {filters.status || filters.priority || filters.assignee || filters.creator || filters.team ? (
-              <p>Try adjusting your filters</p>
-            ) : (
-              <p>Create your first task to get started!</p>
-            )}
-          </div>
-        ) : (
-          <div className="divide-y divide-gray-200">
-            {tasks.map((task) => (
-              <div key={task._id} className="px-6 py-4 flex justify-between items-center sm:grid sm:grid-cols-4 sm:items-start">
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center">
-                    <div className="flex-shrink-0 h-10 w-10">
-                      {/* Status badge */}
-                      <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full
-                        ${task.status === 'todo' ? 'bg-blue-100 text-blue-800' :
-                          task.status === 'inProgress' ? 'bg-yellow-100 text-yellow-800' :
-                          'bg-green-100 text-green-800'}`}>
-                        {task.status.charAt(0).toUpperCase() + task.status.slice(1).toLowerCase()}
+      {loading ? (
+        <div className="p-8 text-center text-gray-500">Loading tasks...</div>
+      ) : visibleTasks.length === 0 ? (
+        <div className="bg-white p-8 rounded-lg shadow-sm border border-gray-200 text-center text-gray-500">
+          No tasks found. Create a new task to get started.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {visibleTasks.map((task) => {
+            const isCreator = task.creatorId?._id === user?._id || task.creatorId === user?._id;
+            const canEdit = isPrivileged || isCreator;
+            const isOverdue = task.deadline && task.status !== 'completed' && new Date(task.deadline) < new Date();
+            return (
+              <div key={task._id} className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 space-y-3">
+                <div className="flex flex-wrap justify-between items-start gap-3">
+                  <div className="space-y-1 flex-1 min-w-[220px]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className={`text-base font-semibold ${task.status === 'completed' ? 'line-through text-gray-400' : 'text-gray-900'}`}>
+                        {task.title}
+                      </h3>
+                      <span
+                        className={`px-2 py-0.5 text-xs font-semibold rounded-full ${
+                          task.priority === 'high'
+                            ? 'bg-red-100 text-red-700'
+                            : task.priority === 'medium'
+                            ? 'bg-amber-100 text-amber-700'
+                            : 'bg-emerald-100 text-emerald-700'
+                        }`}
+                      >
+                        {task.priority}
                       </span>
+                      {task.deadline && (
+                        <span className={`px-2 py-0.5 text-xs rounded-full ${isOverdue ? 'bg-red-50 text-red-700 font-medium' : 'bg-gray-100 text-gray-600'}`}>
+                          Due {new Date(task.deadline).toLocaleDateString()}
+                        </span>
+                      )}
                     </div>
-                    <div className="ml-3">
-                      <div className="text-base font-medium text-gray-900">{task.title}</div>
-                      <p className="mt-1 text-sm text-gray-500 line-clamp-2">
-                        {task.description || 'No description'}
-                      </p>
-                    </div>
+                    {task.description && <p className="text-sm text-gray-600">{task.description}</p>}
+                    <p className="text-xs text-gray-500">
+                      Assignee: {task.assigneeId?.name || 'Unassigned'} · Team: {task.teamId?.name || 'Personal'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label={`Status for ${task.title}`}
+                      value={task.status}
+                      onChange={(e) => handleStatusChange(task._id, e.target.value)}
+                      className="px-2.5 py-1.5 text-xs font-medium border border-gray-300 rounded-md"
+                    >
+                      {Object.entries(STATUS_LABELS).map(([k, label]) => (
+                        <option key={k} value={k}>{label}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => toggleComments(task._id)}
+                      className="px-2.5 py-1.5 text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-md"
+                    >
+                      Comments
+                    </button>
+                    {canEdit && (
+                      <>
+                        <Link
+                          to={`/tasks/edit/${task._id}`}
+                          className="px-2.5 py-1.5 text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-md"
+                        >
+                          Edit
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTask(task._id)}
+                          className="px-2.5 py-1.5 text-xs bg-red-50 hover:bg-red-100 text-red-700 rounded-md"
+                        >
+                          Delete
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
-               <div className="mt-4 sm:mt-0 sm:col-span-2 text-sm flex gap-4">
-  <div>
-    <span
-      className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${
-        task.priority === 'low'
-          ? 'bg-green-100 text-green-800'
-          : task.priority === 'medium'
-          ? 'bg-yellow-100 text-yellow-800'
-          : 'bg-red-100 text-red-800'
-      }`}
-    >
-      {task.priority.charAt(0).toUpperCase() + task.priority.slice(1)}
-    </span>
-  </div>
 
-  {task.deadline && (
-    <div>
-      <span
-        className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${
-          new Date(task.deadline) < new Date()
-            ? 'bg-red-100 text-red-800'
-            : 'bg-gray-100 text-gray-800'
-        }`}
-      >
-        {new Date(task.deadline).toLocaleDateString()}
-      </span>
-    </div>
-  )}
-</div>
-
-<div className="mt-4 sm:mt-0 sm:col-span-2 flex">
-  <Link
-    to={`/tasks/edit/${task._id}`}
-    className="px-3 py-1 text-sm font-medium text-indigo-600 hover:text-indigo-500"
-  >
-    Edit
-  </Link>
-
-  <button
-    onClick={() => handleDeleteTask(task._id)}
-    className="px-3 py-1 text-sm font-medium text-red-600 hover:text-red-500"
-  >
-    Delete
-  </button>
-</div>
+                {activeCommentsTask === task._id && (
+                  <div className="border-t border-gray-100 pt-3 space-y-2">
+                    <form onSubmit={(e) => handleAddComment(e, task._id)} className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="Add a comment..."
+                        value={commentText}
+                        onChange={(e) => setCommentText(e.target.value)}
+                        className="flex-1 px-3 py-1.5 text-sm border border-gray-300 rounded-md"
+                      />
+                      <button type="submit" className="px-3 py-1.5 text-sm bg-indigo-600 text-white rounded-md hover:bg-indigo-700">
+                        Post
+                      </button>
+                    </form>
+                    {comments.length === 0 ? (
+                      <p className="text-xs text-gray-500">No comments yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {comments.map((c) => {
+                          const canDel = isPrivileged || c.userId?._id === user?._id;
+                          return (
+                            <div key={c._id} className="flex justify-between items-start bg-gray-50 px-3 py-2 rounded text-sm">
+                              <div>
+                                <span className="font-medium text-gray-800">{c.userId?.name || 'User'}: </span>
+                                <span className="text-gray-700">{c.content}</span>
+                              </div>
+                              {canDel && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteComment(c._id)}
+                                  className="text-xs text-red-600 hover:underline ml-2"
+                                >
+                                  Delete
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-            ))}
-          </div>
-        )}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

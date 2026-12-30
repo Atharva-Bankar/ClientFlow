@@ -74,7 +74,7 @@ exports.deleteNotification = async (req, res) => {
       return res.status(403).json({ message: 'Not authorized' });
     }
 
-    await notification.remove();
+    await notification.deleteOne();
     res.json({ message: 'Notification removed' });
   } catch (error) {
     console.error(error);

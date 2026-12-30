@@ -1,46 +1,24 @@
 const express = require('express');
 const router = express.Router();
 const taskController = require('../controllers/taskController');
+const commentController = require('../controllers/commentController');
 const { protect } = require('../middleware/auth');
 
-// @desc    Get all tasks with filtering
-// @route   GET /api/tasks
-// @access  Private
-router.get('/', protect, taskController.getTasks);
+// All task and comment routes require authentication
+router.use(protect);
 
-// @desc    Get task by ID
-// @route   GET /api/tasks/:id
-// @access  Private
-router.get('/:id', protect, taskController.getTaskById);
+// Static comment deletion route before /:id
+router.delete('/comments/:id', commentController.deleteComment);
 
-// @desc    Create a new task
-// @route   POST /api/tasks
-// @access  Private/Admin or Manager
-router.post('/', protect, taskController.createTask);
+// Task CRUD
+router.get('/', taskController.getTasks);
+router.post('/', taskController.createTask);
+router.get('/:id', taskController.getTaskById);
+router.put('/:id', taskController.updateTask);
+router.delete('/:id', taskController.deleteTask);
 
-// @desc    Update task
-// @route   PUT /api/tasks/:id
-// @access  Private/Admin, Manager, or Assignee
-router.put('/:id', protect, taskController.updateTask);
-
-// @desc    Delete task
-// @route   DELETE /api/tasks/:id
-// @access  Private/Admin or Manager
-router.delete('/:id', protect, taskController.deleteTask);
-
-// @desc    Get comments for a task
-// @route   GET /api/tasks/:taskId/comments
-// @access  Private
-router.get('/:taskId/comments', taskController.getTaskComments);
-
-// @desc    Create a comment
-// @route   POST /api/tasks/:taskId/comments
-// @access  Private
-router.post('/:taskId/comments', taskController.createComment);
-
-// @desc    Delete a comment
-// @route   DELETE /api/comments/:id
-// @access  Private
-router.delete('/comments/:id', taskController.deleteComment);
+// Task comments
+router.get('/:taskId/comments', commentController.getTaskComments);
+router.post('/:taskId/comments', commentController.createComment);
 
 module.exports = router;

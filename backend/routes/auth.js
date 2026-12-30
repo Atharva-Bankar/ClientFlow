@@ -18,4 +18,9 @@ router.post('/login', authController.login);
 // @access  Private
 router.get('/me', protect, authController.getMe);
 
+// @desc    Change own password
+// @route   PUT /api/auth/change-password
+// @access  Private
+router.put('/change-password', protect, authController.changePassword);
+
 module.exports = router;

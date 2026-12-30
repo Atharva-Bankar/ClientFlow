@@ -1,87 +1,83 @@
 const User = require('../models/User');
 
+const ALLOWED_ROLES = ['admin', 'manager', 'employee'];
+
 // @desc    Get all users
 // @route   GET /api/users
 // @access  Private/Admin
-exports.getUsers = async (req, res) => {
+exports.getUsers = async (req, res, next) => {
   try {
     const users = await User.find().select('-passwordHash');
     res.json(users);
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Server error' });
+    next(error);
   }
 };
 
 // @desc    Get user by ID
 // @route   GET /api/users/:id
 // @access  Private/Admin
-exports.getUserById = async (req, res) => {
+exports.getUserById = async (req, res, next) => {
   try {
     const user = await User.findById(req.params.id).select('-passwordHash');
-
-    if (user) {
-      res.json(user);
-    } else {
-      res.status(404).json({ message: 'User not found' });
-    }
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    res.json(user);
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Server error' });
+    next(error);
   }
 };
 
 // @desc    Update user
 // @route   PUT /api/users/:id
 // @access  Private/Admin or Self
-exports.updateUser = async (req, res) => {
+exports.updateUser = async (req, res, next) => {
   try {
     const user = await User.findById(req.params.id);
+    if (!user) return res.status(404).json({ message: 'User not found' });
 
-    if (user) {
-      // Check if user is updating themselves or is admin
-      if (req.user.id === user._id.toString() || req.user.role === 'admin') {
-        user.name = req.body.name || user.name;
-        user.email = req.body.email || user.email;
-        // Role can only be changed by admin
-        if (req.user.role === 'admin') {
-          user.role = req.body.role || user.role;
-        }
-
-        const updatedUser = await user.save();
-        res.json({
-          _id: updatedUser._id,
-          name: updatedUser.name,
-          email: updatedUser.email,
-          role: updatedUser.role
-        });
-      } else {
-        res.status(403).json({ message: 'Not authorized to update this user' });
-      }
-    } else {
-      res.status(404).json({ message: 'User not found' });
+    if (req.user.id !== user._id.toString() && req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Not authorized to update this user' });
     }
+
+    if (typeof req.body.name === 'string' && req.body.name.trim()) {
+      user.name = req.body.name.trim();
+    }
+    if (typeof req.body.email === 'string' && req.body.email.trim()) {
+      user.email = req.body.email.trim().toLowerCase();
+    }
+    if (req.user.role === 'admin' && req.body.role !== undefined) {
+      if (!ALLOWED_ROLES.includes(req.body.role)) {
+        return res.status(400).json({ message: 'Invalid role' });
+      }
+      user.role = req.body.role;
+    }
+
+    const updatedUser = await user.save();
+    res.json({
+      _id: updatedUser._id,
+      name: updatedUser.name,
+      email: updatedUser.email,
+      role: updatedUser.role,
+    });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Server error' });
+    next(error);
   }
 };
 
 // @desc    Delete user
 // @route   DELETE /api/users/:id
 // @access  Private/Admin
-exports.deleteUser = async (req, res) => {
+exports.deleteUser = async (req, res, next) => {
   try {
     const user = await User.findById(req.params.id);
-
-    if (user) {
-      await user.remove();
-      res.json({ message: 'User removed' });
-    } else {
-      res.status(404).json({ message: 'User not found' });
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    if (user._id.toString() === req.user.id) {
+      return res.status(400).json({ message: 'You cannot delete your own account' });
     }
+
+    await user.deleteOne();
+    res.json({ message: 'User removed' });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Server error' });
+    next(error);
   }
 };

@@ -7,13 +7,29 @@ dist/
 **/dist/
 coverage/
 
-# Environment and local data
+# Environment and secrets
 .env
 .env.*
+*.env
 !.env.example
+*.pem
+*.key
+*credentials*
+
+# Local backups, archives, temp & agent folders
+_backups/
+_archived_prisma/
+_archived_frontend_dups/
+frontend/temp/
+.agents/
+.claude/
+.cursor/
+.devin/
 
 # Logs and editor files
 *.log
+*.tmp
 .DS_Store
 .vscode/
+.idea/
 *.tsbuildinfo

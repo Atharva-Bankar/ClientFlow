@@ -1,1 +1,0 @@
-// This file was created with a typo in the name. The correct file should be notificationController.js

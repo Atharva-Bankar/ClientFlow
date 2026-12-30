@@ -1,15 +1,16 @@
 {
-  "name": "backend",
+  "name": "clientflow-backend",
   "version": "1.0.0",
-  "description": "TaskFlow Backend - Task Management API",
+  "description": "ClientFlow Backend - Task, Calendar & Team Management API",
   "main": "server.js",
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "seed": "node seed.js",
+    "test": "node tests/api.test.js"
   },
-  "keywords": ["task", "management", "api", "mongodb", "express"],
-  "author": "TaskFlow Developer",
+  "keywords": ["task-management", "calendar", "team", "mongodb", "express"],
+  "author": "Atharva Bankar",
   "license": "MIT",
   "dependencies": {
     "bcrypt": "^6.0.0",

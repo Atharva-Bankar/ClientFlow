@@ -32,7 +32,4 @@ const userSchema = new mongoose.Schema({
   }
 });
 
-// Index for email lookup
-userSchema.index({ email: 1 });
-
 module.exports = mongoose.model('User', userSchema);
