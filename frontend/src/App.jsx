@@ -44,7 +44,7 @@ function App() {
   return (
     <AuthProvider>
       <Router>
-        <div className="min-h-screen bg-gray-50">
+        <div className="min-h-screen bg-[#f7f6f3] text-[#1f2933]">
           <Navbar />
           <main className="max-w-7xl mx-auto">
             <Routes>

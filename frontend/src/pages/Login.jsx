@@ -25,7 +25,7 @@ const Login = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-[#f7f6f3] flex flex-col items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
       <div className="w-full max-w-md bg-white p-8 rounded-xl shadow-sm border border-gray-200 space-y-6">
         <div className="text-center">
           <div className="mx-auto h-11 w-11 rounded-xl bg-indigo-600 text-white font-bold text-xl flex items-center justify-center mb-3">
