@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
+const mongoose = require('mongoose');
 const connectDB = require('./config/db');
 
 if (require.main === module) {
@@ -11,9 +12,42 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 const clientOrigin = process.env.CLIENT_URL || 'http://localhost:5173';
 
+// Cached connection helper for serverless runtimes (e.g. Vercel Functions)
+let dbPromise = null;
+const ensureDB = async () => {
+  if (mongoose.connection.readyState === 1) return;
+  if (!dbPromise) {
+    dbPromise = connectDB().catch((err) => {
+      dbPromise = null;
+      throw err;
+    });
+  }
+  await dbPromise;
+};
+
 // Middleware
 app.use(cors({ origin: clientOrigin, credentials: true }));
 app.use(express.json({ limit: '1mb' }));
+
+// Health check route (before DB middleware so liveness checks always respond fast)
+app.get('/api/health', (req, res) => {
+  res.json({
+    status: 'ok',
+    service: 'ClientFlow API',
+    dbReady: mongoose.connection.readyState === 1,
+    configured: Boolean(process.env.MONGO_URI && process.env.JWT_SECRET?.length >= 32),
+  });
+});
+
+// Ensure MongoDB connection for all other API routes on serverless cold starts
+app.use('/api', async (req, res, next) => {
+  try {
+    await ensureDB();
+    next();
+  } catch {
+    res.status(503).json({ message: 'Database unavailable. Check server configuration.' });
+  }
+});
 
 // Routes
 app.use('/api/auth', require('./routes/auth'));
@@ -24,11 +58,6 @@ app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/dashboard', require('./routes/dashboard'));
 
 const path = require('path');
-
-// Health check route
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', service: 'ClientFlow API' });
-});
 
 // Optionally serve the production SPA from the API origin
 if (process.env.SERVE_UI === 'true') {
