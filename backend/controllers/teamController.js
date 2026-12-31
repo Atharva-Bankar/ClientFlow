@@ -1,13 +1,23 @@
 const Team = require('../models/Team');
 const User = require('../models/User');
 
+const canManageTeam = (team, user) =>
+  user.role === 'admin' || team.managerId?.toString() === user.id;
+
+const populateTeam = (query) =>
+  query
+    .populate('managerId', 'name email')
+    .populate('members', 'name email');
+
 // @desc    Create a new team
 // @route   POST /api/teams
 // @access  Private/Admin or Manager
 exports.createTeam = async (req, res, next) => {
   try {
     const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
-    const managerId = req.body.managerId || req.user.id;
+    const managerId = req.user.role === 'admin'
+      ? (req.body.managerId || req.user.id)
+      : req.user.id;
     if (!name) return res.status(400).json({ message: 'Team name is required' });
 
     const manager = await User.findById(managerId);
@@ -19,24 +29,20 @@ exports.createTeam = async (req, res, next) => {
       members: [manager._id],
     });
 
-    const populated = await Team.findById(team._id)
-      .populate('managerId', 'name email')
-      .populate('members', 'name email');
-
+    const populated = await populateTeam(Team.findById(team._id));
     res.status(201).json(populated);
   } catch (error) {
     next(error);
   }
 };
 
-// @desc    Get all teams
+// @desc    Get teams (all for admin, managed teams only for manager)
 // @route   GET /api/teams
 // @access  Private/Admin or Manager
 exports.getTeams = async (req, res, next) => {
   try {
-    const teams = await Team.find()
-      .populate('managerId', 'name email')
-      .populate('members', 'name email');
+    const filter = req.user.role === 'admin' ? {} : { managerId: req.user.id };
+    const teams = await populateTeam(Team.find(filter));
     res.json(teams);
   } catch (error) {
     next(error);
@@ -45,13 +51,14 @@ exports.getTeams = async (req, res, next) => {
 
 // @desc    Get team by ID
 // @route   GET /api/teams/:id
-// @access  Private/Admin or Manager
+// @access  Private/Admin or Manager (own team)
 exports.getTeamById = async (req, res, next) => {
   try {
-    const team = await Team.findById(req.params.id)
-      .populate('managerId', 'name email')
-      .populate('members', 'name email');
+    const team = await populateTeam(Team.findById(req.params.id));
     if (!team) return res.status(404).json({ message: 'Team not found' });
+    if (!canManageTeam(team, req.user)) {
+      return res.status(403).json({ message: 'Not authorized to view this team' });
+    }
     res.json(team);
   } catch (error) {
     next(error);
@@ -60,17 +67,20 @@ exports.getTeamById = async (req, res, next) => {
 
 // @desc    Update team
 // @route   PUT /api/teams/:id
-// @access  Private/Admin or Manager
+// @access  Private/Admin or Manager (own team)
 exports.updateTeam = async (req, res, next) => {
   try {
     const team = await Team.findById(req.params.id);
     if (!team) return res.status(404).json({ message: 'Team not found' });
+    if (!canManageTeam(team, req.user)) {
+      return res.status(403).json({ message: 'Not authorized to update this team' });
+    }
 
     if (typeof req.body.name === 'string' && req.body.name.trim()) {
       team.name = req.body.name.trim();
     }
 
-    if (req.body.managerId) {
+    if (req.user.role === 'admin' && req.body.managerId) {
       const manager = await User.findById(req.body.managerId);
       if (!manager) return res.status(404).json({ message: 'Manager not found' });
       team.managerId = manager._id;
@@ -80,9 +90,7 @@ exports.updateTeam = async (req, res, next) => {
     }
 
     await team.save();
-    const populated = await Team.findById(team._id)
-      .populate('managerId', 'name email')
-      .populate('members', 'name email');
+    const populated = await populateTeam(Team.findById(team._id));
     res.json(populated);
   } catch (error) {
     next(error);
@@ -106,12 +114,15 @@ exports.deleteTeam = async (req, res, next) => {
 
 // @desc    Add member to team
 // @route   PUT /api/teams/:id/members
-// @access  Private/Admin or Manager
+// @access  Private/Admin or Manager (own team)
 exports.addMember = async (req, res, next) => {
   try {
     const { userId } = req.body;
     const team = await Team.findById(req.params.id);
     if (!team) return res.status(404).json({ message: 'Team not found' });
+    if (!canManageTeam(team, req.user)) {
+      return res.status(403).json({ message: 'Not authorized to manage members of this team' });
+    }
 
     const user = await User.findById(userId);
     if (!user) return res.status(404).json({ message: 'User not found' });
@@ -123,9 +134,7 @@ exports.addMember = async (req, res, next) => {
     team.members.push(user._id);
     await team.save();
 
-    const populated = await Team.findById(team._id)
-      .populate('managerId', 'name email')
-      .populate('members', 'name email');
+    const populated = await populateTeam(Team.findById(team._id));
     res.json({ message: 'Member added to team', team: populated });
   } catch (error) {
     next(error);
@@ -134,19 +143,23 @@ exports.addMember = async (req, res, next) => {
 
 // @desc    Remove member from team
 // @route   PUT /api/teams/:id/members/:userId
-// @access  Private/Admin or Manager
+// @access  Private/Admin or Manager (own team)
 exports.removeMember = async (req, res, next) => {
   try {
     const { userId } = req.params;
     const team = await Team.findById(req.params.id);
     if (!team) return res.status(404).json({ message: 'Team not found' });
+    if (!canManageTeam(team, req.user)) {
+      return res.status(403).json({ message: 'Not authorized to manage members of this team' });
+    }
+    if (req.user.role !== 'admin' && team.managerId?.toString() === userId) {
+      return res.status(400).json({ message: 'Managers cannot remove themselves as team manager' });
+    }
 
     team.members = team.members.filter((id) => id.toString() !== userId);
     await team.save();
 
-    const populated = await Team.findById(team._id)
-      .populate('managerId', 'name email')
-      .populate('members', 'name email');
+    const populated = await populateTeam(Team.findById(team._id));
     res.json({ message: 'Member removed from team', team: populated });
   } catch (error) {
     next(error);

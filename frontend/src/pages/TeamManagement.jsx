@@ -5,6 +5,7 @@ import api from '../services/api';
 const TeamManagement = () => {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
+  const isPrivileged = user?.role === 'admin' || user?.role === 'manager';
   const [teams, setTeams] = useState([]);
   const [users, setUsers] = useState([]);
   const [teamName, setTeamName] = useState('');
@@ -18,8 +19,8 @@ const TeamManagement = () => {
     try {
       const { data: teamData } = await api.get('/teams');
       setTeams(teamData);
-      if (isAdmin) {
-        const { data: userData } = await api.get('/users');
+      if (isPrivileged) {
+        const { data: userData } = await api.get('/users/directory');
         setUsers(userData);
       }
     } catch (err) {
@@ -27,7 +28,7 @@ const TeamManagement = () => {
     } finally {
       setLoading(false);
     }
-  }, [isAdmin]);
+  }, [isPrivileged]);
 
   useEffect(() => {
     fetchData();
@@ -38,10 +39,9 @@ const TeamManagement = () => {
     if (!teamName.trim()) return;
     setError('');
     try {
-      const { data } = await api.post('/teams', {
-        name: teamName.trim(),
-        managerId: managerId || user?._id,
-      });
+      const payload = { name: teamName.trim() };
+      if (isAdmin && managerId) payload.managerId = managerId;
+      const { data } = await api.post('/teams', payload);
       setTeams((prev) => [data, ...prev]);
       setTeamName('');
       setManagerId('');
@@ -53,6 +53,7 @@ const TeamManagement = () => {
   const handleAddMember = async (teamId) => {
     const userId = memberPick[teamId];
     if (!userId) return;
+    setError('');
     try {
       const { data } = await api.put(`/teams/${teamId}/members`, { userId });
       setTeams((prev) => prev.map((t) => (t._id === teamId ? data.team : t)));
@@ -63,6 +64,7 @@ const TeamManagement = () => {
   };
 
   const handleRemoveMember = async (teamId, userId) => {
+    setError('');
     try {
       const { data } = await api.put(`/teams/${teamId}/members/${userId}`);
       setTeams((prev) => prev.map((t) => (t._id === teamId ? data.team : t)));
@@ -85,7 +87,9 @@ const TeamManagement = () => {
     <div className="p-6 space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-gray-900">Team Management</h1>
-        <p className="text-sm text-gray-600">Create teams and organize project members</p>
+        <p className="text-sm text-gray-600">
+          {isAdmin ? 'Create teams and organize project members' : 'Manage members of your own teams'}
+        </p>
       </div>
 
       {error && (
@@ -153,18 +157,20 @@ const TeamManagement = () => {
                 {team.members?.map((m) => (
                   <div key={m._id} className="flex justify-between items-center text-sm bg-gray-50 px-3 py-1.5 rounded">
                     <span>{m.name} <span className="text-xs text-gray-500">({m.email})</span></span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveMember(team._id, m._id)}
-                      className="text-xs text-red-600 hover:underline"
-                    >
-                      Remove
-                    </button>
+                    {(isAdmin || m._id !== team.managerId?._id) && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveMember(team._id, m._id)}
+                        className="text-xs text-red-600 hover:underline"
+                      >
+                        Remove
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
 
-              {isAdmin && (
+              {isPrivileged && (
                 <div className="flex gap-2">
                   <select
                     value={memberPick[team._id] || ''}
@@ -175,7 +181,7 @@ const TeamManagement = () => {
                     {users
                       .filter((u) => !team.members?.some((m) => m._id === u._id))
                       .map((u) => (
-                        <option key={u._id} value={u._id}>{u.name}</option>
+                        <option key={u._id} value={u._id}>{u.name} ({u.role})</option>
                       ))}
                   </select>
                   <button

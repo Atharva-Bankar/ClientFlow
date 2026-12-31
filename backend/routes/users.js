@@ -3,6 +3,11 @@ const router = express.Router();
 const userController = require('../controllers/userController');
 const { protect, authorizeRole } = require('../middleware/auth');
 
+// @desc    Get lightweight directory for team/task assignment
+// @route   GET /api/users/directory
+// @access  Private/Admin or Manager
+router.get('/directory', protect, authorizeRole('admin', 'manager'), userController.getUserDirectory);
+
 // @desc    Get all users
 // @route   GET /api/users
 // @access  Private/Admin

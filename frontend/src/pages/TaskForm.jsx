@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
@@ -29,13 +29,15 @@ const TaskForm = () => {
     let active = true;
     const load = async () => {
       try {
-        if (isAdmin) {
-          const { data } = await api.get('/users');
-          if (active) setUsers(data);
-        }
         if (isPrivileged) {
-          const { data } = await api.get('/teams');
-          if (active) setTeams(data);
+          const [teamRes, userRes] = await Promise.all([
+            api.get('/teams'),
+            isAdmin ? api.get('/users/directory') : Promise.resolve({ data: [] }),
+          ]);
+          if (active) {
+            setTeams(teamRes.data);
+            setUsers(userRes.data);
+          }
         }
         if (id) {
           const { data } = await api.get(`/tasks/${id}`);
@@ -60,6 +62,25 @@ const TaskForm = () => {
     load();
     return () => { active = false; };
   }, [id, isAdmin, isPrivileged]);
+
+  const assigneeOptions = useMemo(() => {
+    if (isAdmin) return users;
+    const map = new Map();
+    if (user?._id) {
+      map.set(user._id, { _id: user._id, name: `${user.name} (You)`, role: user.role });
+    }
+    const sourceTeams = formData.teamId
+      ? teams.filter((t) => t._id === formData.teamId)
+      : teams;
+    for (const team of sourceTeams) {
+      for (const member of team.members || []) {
+        if (!map.has(member._id)) {
+          map.set(member._id, { _id: member._id, name: member.name, email: member.email });
+        }
+      }
+    }
+    return Array.from(map.values());
+  }, [isAdmin, users, teams, formData.teamId, user]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -165,23 +186,23 @@ const TaskForm = () => {
 
         {isPrivileged && (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {isAdmin && (
-              <div>
-                <label htmlFor="assigneeId" className="block text-sm font-medium text-gray-700 mb-1">Assignee</label>
-                <select id="assigneeId" name="assigneeId" value={formData.assigneeId} onChange={handleChange} className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm">
-                  <option value="">Unassigned</option>
-                  {users.map((u) => (
-                    <option key={u._id} value={u._id}>{u.name} ({u.role})</option>
-                  ))}
-                </select>
-              </div>
-            )}
             <div>
               <label htmlFor="teamId" className="block text-sm font-medium text-gray-700 mb-1">Team</label>
               <select id="teamId" name="teamId" value={formData.teamId} onChange={handleChange} className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm">
                 <option value="">No team</option>
                 {teams.map((t) => (
                   <option key={t._id} value={t._id}>{t.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="assigneeId" className="block text-sm font-medium text-gray-700 mb-1">Assignee</label>
+              <select id="assigneeId" name="assigneeId" value={formData.assigneeId} onChange={handleChange} className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm">
+                <option value="">Unassigned</option>
+                {assigneeOptions.map((u) => (
+                  <option key={u._id} value={u._id}>
+                    {u.name}{u.role ? ` (${u.role})` : u.email ? ` (${u.email})` : ''}
+                  </option>
                 ))}
               </select>
             </div>

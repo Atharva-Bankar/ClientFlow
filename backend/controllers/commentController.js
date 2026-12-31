@@ -1,11 +1,7 @@
 const Comment = require('../models/Comment');
 const Task = require('../models/Task');
 const { createNotification } = require('./notificationController');
-
-const hasTaskAccess = (task, user) => {
-  if (user.role === 'admin' || user.role === 'manager') return true;
-  return task.assigneeId?.toString() === user.id || task.creatorId?.toString() === user.id;
-};
+const { getManagedTeamScope, canAccessTask } = require('../utils/teamScope');
 
 // @desc    Get comments for a task
 // @route   GET /api/tasks/:taskId/comments
@@ -14,7 +10,8 @@ exports.getTaskComments = async (req, res, next) => {
   try {
     const task = await Task.findById(req.params.taskId);
     if (!task) return res.status(404).json({ message: 'Task not found' });
-    if (!hasTaskAccess(task, req.user)) {
+    const scope = req.user.role === 'manager' ? await getManagedTeamScope(req.user.id) : null;
+    if (!canAccessTask(task, req.user, scope)) {
       return res.status(403).json({ message: 'Not authorized to view comments on this task' });
     }
 
@@ -38,7 +35,8 @@ exports.createComment = async (req, res, next) => {
 
     const task = await Task.findById(req.params.taskId);
     if (!task) return res.status(404).json({ message: 'Task not found' });
-    if (!hasTaskAccess(task, req.user)) {
+    const scope = req.user.role === 'manager' ? await getManagedTeamScope(req.user.id) : null;
+    if (!canAccessTask(task, req.user, scope)) {
       return res.status(403).json({ message: 'Not authorized to comment on this task' });
     }
 
@@ -66,15 +64,22 @@ exports.createComment = async (req, res, next) => {
 
 // @desc    Delete a comment
 // @route   DELETE /api/tasks/comments/:id
-// @access  Private (Admin, Manager, or Comment Author)
+// @access  Private (Admin, Manager of task's team, or Comment Author)
 exports.deleteComment = async (req, res, next) => {
   try {
     const comment = await Comment.findById(req.params.id);
     if (!comment) return res.status(404).json({ message: 'Comment not found' });
 
     const isAuthor = comment.userId?.toString() === req.user.id;
-    const isAdminOrManager = req.user.role === 'admin' || req.user.role === 'manager';
-    if (!isAuthor && !isAdminOrManager) {
+    let canModerate = req.user.role === 'admin';
+    if (!canModerate && req.user.role === 'manager') {
+      const task = await Task.findById(comment.taskId);
+      if (task) {
+        const scope = await getManagedTeamScope(req.user.id);
+        canModerate = canAccessTask(task, req.user, scope);
+      }
+    }
+    if (!isAuthor && !canModerate) {
       return res.status(403).json({ message: 'Not authorized to delete this comment' });
     }
 

@@ -3,18 +3,12 @@ const User = require('../models/User');
 const Team = require('../models/Team');
 const Comment = require('../models/Comment');
 const { createNotification } = require('./notificationController');
+const { getManagedTeamScope, buildManagerTaskFilter, canAccessTask } = require('../utils/teamScope');
 
 const ALLOWED_STATUSES = ['todo', 'inProgress', 'completed'];
 const ALLOWED_PRIORITIES = ['low', 'medium', 'high'];
 
 const isPrivileged = (role) => role === 'admin' || role === 'manager';
-
-const canAccessTask = (task, user) => {
-  if (isPrivileged(user.role)) return true;
-  const assigneeId = task.assigneeId?._id ? task.assigneeId._id.toString() : task.assigneeId?.toString();
-  const creatorId = task.creatorId?._id ? task.creatorId._id.toString() : task.creatorId?.toString();
-  return assigneeId === user.id || creatorId === user.id;
-};
 
 // @desc    Get all tasks with filtering
 // @route   GET /api/tasks
@@ -22,19 +16,26 @@ const canAccessTask = (task, user) => {
 exports.getTasks = async (req, res, next) => {
   try {
     const { status, priority, assignee, creator, team } = req.query;
-    const filter = {};
+    const clauses = [];
 
-    if (status && ALLOWED_STATUSES.includes(status)) filter.status = status;
-    if (priority && ALLOWED_PRIORITIES.includes(priority)) filter.priority = priority;
-    if (team) filter.teamId = team;
+    if (status && ALLOWED_STATUSES.includes(status)) clauses.push({ status });
+    if (priority && ALLOWED_PRIORITIES.includes(priority)) clauses.push({ priority });
+    if (team) clauses.push({ teamId: team });
 
-    if (isPrivileged(req.user.role)) {
-      if (assignee) filter.assigneeId = assignee;
-      if (creator) filter.creatorId = creator;
+    if (req.user.role === 'admin') {
+      if (assignee) clauses.push({ assigneeId: assignee });
+      if (creator) clauses.push({ creatorId: creator });
+    } else if (req.user.role === 'manager') {
+      const scope = await getManagedTeamScope(req.user.id);
+      clauses.push(buildManagerTaskFilter(req.user.id, scope));
+      if (assignee) clauses.push({ assigneeId: assignee });
+      if (creator) clauses.push({ creatorId: creator });
     } else {
       // Employees may only view tasks assigned to them or created by them
-      filter.$or = [{ assigneeId: req.user.id }, { creatorId: req.user.id }];
+      clauses.push({ $or: [{ assigneeId: req.user.id }, { creatorId: req.user.id }] });
     }
+
+    const filter = clauses.length === 0 ? {} : clauses.length === 1 ? clauses[0] : { $and: clauses };
 
     const tasks = await Task.find(filter)
       .populate('assigneeId', 'name email')
@@ -61,7 +62,9 @@ exports.getTaskById = async (req, res, next) => {
     if (!task) {
       return res.status(404).json({ message: 'Task not found' });
     }
-    if (!canAccessTask(task, req.user)) {
+
+    const scope = req.user.role === 'manager' ? await getManagedTeamScope(req.user.id) : null;
+    if (!canAccessTask(task, req.user, scope)) {
       return res.status(403).json({ message: 'Not authorized to view this task' });
     }
 
@@ -93,15 +96,24 @@ exports.createTask = async (req, res, next) => {
     let teamId = null;
 
     if (isPrivileged(req.user.role)) {
+      const scope = req.user.role === 'manager' ? await getManagedTeamScope(req.user.id) : null;
+
+      if (req.body.teamId) {
+        const team = await Team.findById(req.body.teamId);
+        if (!team) return res.status(404).json({ message: 'Team not found' });
+        if (scope && !scope.teamIdStrings.has(team._id.toString())) {
+          return res.status(403).json({ message: 'Managers can only assign tasks to their own teams' });
+        }
+        teamId = team._id;
+      }
+
       assigneeId = req.body.assigneeId || null;
       if (assigneeId) {
         const assignee = await User.findById(assigneeId);
         if (!assignee) return res.status(404).json({ message: 'Assignee not found' });
-      }
-      if (req.body.teamId) {
-        const team = await Team.findById(req.body.teamId);
-        if (!team) return res.status(404).json({ message: 'Team not found' });
-        teamId = team._id;
+        if (scope && !scope.memberIdStrings.has(assignee._id.toString())) {
+          return res.status(403).json({ message: 'Managers can only assign tasks to members of their own teams' });
+        }
       }
     } else if (req.body.assigneeId && req.body.assigneeId !== req.user.id) {
       return res.status(403).json({ message: 'Employees can only create tasks for themselves' });
@@ -135,13 +147,16 @@ exports.createTask = async (req, res, next) => {
 
 // @desc    Update task
 // @route   PUT /api/tasks/:id
-// @access  Private (Admin/Manager full edit; Creator own task; Assignee status only)
+// @access  Private (Admin full edit; Manager own-team edit; Creator own task; Assignee status only)
 exports.updateTask = async (req, res, next) => {
   try {
     const task = await Task.findById(req.params.id);
     if (!task) return res.status(404).json({ message: 'Task not found' });
 
-    const privileged = isPrivileged(req.user.role);
+    const scope = req.user.role === 'manager' ? await getManagedTeamScope(req.user.id) : null;
+    const isAdmin = req.user.role === 'admin';
+    const isManagerWithAccess = req.user.role === 'manager' && canAccessTask(task, req.user, scope);
+    const privileged = isAdmin || isManagerWithAccess;
     const isCreator = task.creatorId?.toString() === req.user.id;
     const isAssignee = task.assigneeId?.toString() === req.user.id;
 
@@ -180,22 +195,28 @@ exports.updateTask = async (req, res, next) => {
 
     const previousAssignee = task.assigneeId?.toString() || null;
     if (privileged) {
-      if (req.body.assigneeId !== undefined) {
-        if (req.body.assigneeId) {
-          const assignee = await User.findById(req.body.assigneeId);
-          if (!assignee) return res.status(404).json({ message: 'Assignee not found' });
-          task.assigneeId = assignee._id;
-        } else {
-          task.assigneeId = null;
-        }
-      }
       if (req.body.teamId !== undefined) {
         if (req.body.teamId) {
           const team = await Team.findById(req.body.teamId);
           if (!team) return res.status(404).json({ message: 'Team not found' });
+          if (scope && !scope.teamIdStrings.has(team._id.toString())) {
+            return res.status(403).json({ message: 'Managers can only assign tasks to their own teams' });
+          }
           task.teamId = team._id;
         } else {
           task.teamId = null;
+        }
+      }
+      if (req.body.assigneeId !== undefined) {
+        if (req.body.assigneeId) {
+          const assignee = await User.findById(req.body.assigneeId);
+          if (!assignee) return res.status(404).json({ message: 'Assignee not found' });
+          if (scope && !scope.memberIdStrings.has(assignee._id.toString())) {
+            return res.status(403).json({ message: 'Managers can only assign tasks to members of their own teams' });
+          }
+          task.assigneeId = assignee._id;
+        } else {
+          task.assigneeId = null;
         }
       }
     }
@@ -221,15 +242,17 @@ exports.updateTask = async (req, res, next) => {
 
 // @desc    Delete task
 // @route   DELETE /api/tasks/:id
-// @access  Private (Admin/Manager or Creator)
+// @access  Private (Admin, Manager of task's team, or Creator)
 exports.deleteTask = async (req, res, next) => {
   try {
     const task = await Task.findById(req.params.id);
     if (!task) return res.status(404).json({ message: 'Task not found' });
 
-    const privileged = isPrivileged(req.user.role);
+    const scope = req.user.role === 'manager' ? await getManagedTeamScope(req.user.id) : null;
+    const isAdmin = req.user.role === 'admin';
+    const isManagerWithAccess = req.user.role === 'manager' && canAccessTask(task, req.user, scope);
     const isCreator = task.creatorId?.toString() === req.user.id;
-    if (!privileged && !isCreator) {
+    if (!isAdmin && !isManagerWithAccess && !isCreator) {
       return res.status(403).json({ message: 'Not authorized to delete this task' });
     }
 

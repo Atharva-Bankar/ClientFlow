@@ -1,7 +1,8 @@
 const mongoose = require('mongoose');
 const Task = require('../models/Task');
+const { getManagedTeamScope, buildManagerTaskFilter } = require('../utils/teamScope');
 
-// @desc    Get manager dashboard stats
+// @desc    Get manager dashboard stats (all tasks for admin, own teams for manager)
 // @route   GET /api/dashboard/manager
 // @access  Private/Manager or Admin
 exports.getManagerDashboard = async (req, res, next) => {
@@ -10,21 +11,36 @@ exports.getManagerDashboard = async (req, res, next) => {
       return res.status(403).json({ message: 'Not authorized' });
     }
 
+    let baseMatch = {};
+    if (req.user.role === 'manager') {
+      const scope = await getManagedTeamScope(req.user.id);
+      const userObjId = new mongoose.Types.ObjectId(req.user.id);
+      const memberObjIds = scope.memberIds.map((id) => new mongoose.Types.ObjectId(id));
+      baseMatch = buildManagerTaskFilter(userObjId, {
+        teamIds: scope.teamIds,
+        memberIds: memberObjIds,
+      });
+    }
+
+    const withScope = (extra) =>
+      Object.keys(baseMatch).length ? { $and: [baseMatch, extra] } : extra;
+
     const [totalTasks, completedTasks, inProgressTasks, overdueTasks] = await Promise.all([
-      Task.countDocuments(),
-      Task.countDocuments({ status: 'completed' }),
-      Task.countDocuments({ status: 'inProgress' }),
-      Task.countDocuments({
+      Task.countDocuments(baseMatch),
+      Task.countDocuments(withScope({ status: 'completed' })),
+      Task.countDocuments(withScope({ status: 'inProgress' })),
+      Task.countDocuments(withScope({
         status: { $ne: 'completed' },
         deadline: { $lt: new Date() },
-      }),
+      })),
     ]);
 
+    const matchStage = Object.keys(baseMatch).length ? [{ $match: baseMatch }] : [];
     const [tasksByStatus, tasksByPriority, employeePerformance] = await Promise.all([
-      Task.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
-      Task.aggregate([{ $group: { _id: '$priority', count: { $sum: 1 } } }]),
+      Task.aggregate([...matchStage, { $group: { _id: '$status', count: { $sum: 1 } } }]),
+      Task.aggregate([...matchStage, { $group: { _id: '$priority', count: { $sum: 1 } } }]),
       Task.aggregate([
-        { $match: { status: 'completed', assigneeId: { $ne: null } } },
+        { $match: withScope({ status: 'completed', assigneeId: { $ne: null } }) },
         {
           $lookup: {
             from: 'users',

@@ -2,6 +2,18 @@ const User = require('../models/User');
 
 const ALLOWED_ROLES = ['admin', 'manager', 'employee'];
 
+// @desc    Get lightweight user directory for team/task assignment
+// @route   GET /api/users/directory
+// @access  Private/Admin or Manager
+exports.getUserDirectory = async (req, res, next) => {
+  try {
+    const users = await User.find().select('_id name email role').sort('name');
+    res.json(users);
+  } catch (error) {
+    next(error);
+  }
+};
+
 // @desc    Get all users
 // @route   GET /api/users
 // @access  Private/Admin

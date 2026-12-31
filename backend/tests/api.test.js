@@ -44,6 +44,7 @@ test('ClientFlow API integration tests', async (t) => {
   const passwordHash = await bcrypt.hash(password, 10);
   const adminUser = await User.create({ name: 'Admin Demo', email: 'admin@example.test', passwordHash, role: 'admin' });
   const managerUser = await User.create({ name: 'Manager Demo', email: 'manager@example.test', passwordHash, role: 'manager' });
+  const manager2User = await User.create({ name: 'Manager Two', email: 'manager2@example.test', passwordHash, role: 'manager' });
 
   async function api(path, token, body, expected = 200, method = body ? 'POST' : 'GET') {
     const res = await fetch(base + path, {
@@ -80,23 +81,53 @@ test('ClientFlow API integration tests', async (t) => {
     await api('/auth/change-password', relogin, { currentPassword: newPassword, newPassword: password }, 200, 'PUT');
   });
 
-  await t.test('tasks enforce role scoping, comments require auth, and deletes work on Mongoose 8', async () => {
+  await t.test('tasks enforce team-scoped manager access, comments require auth, and deletes work on Mongoose 8', async () => {
     const admin = await login(adminUser.email);
     const manager = await login(managerUser.email);
+    const manager2 = await login(manager2User.email);
     const emp1 = await login('emp1@example.test');
+    const emp1Id = (await api('/auth/me', emp1))._id;
     const emp2Res = await api('/auth/register', null, { name: 'Emp Two', email: 'emp2@example.test', password }, 201);
     const emp2 = emp2Res.token;
+    const emp2Id = emp2Res._id;
 
     // Unauthenticated requests blocked
     await api('/tasks', null, undefined, 401);
 
-    // Manager creates task assigned to emp1
+    // Managers can read directory (for team/task assignment UI) but not full admin /users
+    const directory = await api('/users/directory', manager);
+    assert.ok(directory.some((u) => u._id === emp1Id));
+    await api('/users', manager, undefined, 403);
+
+    // Manager creates own team and adds emp1 (emp2 stays outside manager's team)
+    const team = await api('/teams', manager, { name: 'Manager One Team' }, 201);
+    await api(`/teams/${team._id}/members`, manager, { userId: emp1Id }, 200, 'PUT');
+
+    // Manager2 cannot view, edit, or manage members of Manager1's team
+    const mgr2Teams = await api('/teams', manager2);
+    assert.equal(mgr2Teams.length, 0);
+    await api(`/teams/${team._id}`, manager2, undefined, 403);
+    await api(`/teams/${team._id}/members`, manager2, { userId: emp2Id }, 403, 'PUT');
+
+    // Manager cannot assign tasks to someone outside their teams
+    await api('/tasks', manager, { title: 'Out of team', assigneeId: emp2Id }, 403);
+
+    // Manager creates task assigned to emp1 on their team
     const task = await api('/tasks', manager, {
       title: 'Client brief review',
       priority: 'high',
       deadline: new Date(Date.now() - 86400000).toISOString(),
-      assigneeId: (await api('/auth/me', emp1))._id,
+      assigneeId: emp1Id,
+      teamId: team._id,
     }, 201);
+
+    // Manager2 cannot read, comment on, update, or delete Manager1's team task
+    const mgr2Tasks = await api('/tasks', manager2);
+    assert.equal(mgr2Tasks.length, 0);
+    await api(`/tasks/${task._id}`, manager2, undefined, 403);
+    await api(`/tasks/${task._id}`, manager2, { status: 'completed' }, 403, 'PUT');
+    await api(`/tasks/${task._id}/comments`, manager2, { content: 'Blocked' }, 403);
+    await api(`/tasks/${task._id}`, manager2, undefined, 403, 'DELETE');
 
     // Comment route rejects anonymous access
     await api(`/tasks/${task._id}/comments`, null, { content: 'Anon' }, 401);
@@ -115,6 +146,7 @@ test('ClientFlow API integration tests', async (t) => {
     assert.ok(mgrNotifs.some((n) => n.message.includes('New comment')));
     await api('/notifications', manager, undefined, 200, 'PUT');
     await api(`/tasks/comments/${comment._id}`, emp2, undefined, 403, 'DELETE');
+    await api(`/tasks/comments/${comment._id}`, manager2, undefined, 403, 'DELETE');
     await api(`/tasks/comments/${comment._id}`, emp1, undefined, 200, 'DELETE');
 
     // emp1 can create and delete own personal task, cannot assign to others
@@ -122,18 +154,21 @@ test('ClientFlow API integration tests', async (t) => {
     const personal = await api('/tasks', emp1, { title: 'Focus prep', priority: 'low' }, 201);
     await api(`/tasks/${personal._id}`, emp1, undefined, 200, 'DELETE');
 
-    // Manager & employee dashboards succeed (verifies ObjectId aggregation fix)
+    // Manager dashboards are team-scoped
     const mgrDash = await api('/dashboard/manager', manager);
     assert.equal(mgrDash.stats.completedTasks, 1);
+    const mgr2Dash = await api('/dashboard/manager', manager2);
+    assert.equal(mgr2Dash.stats.completedTasks, 0);
     const empDash = await api('/dashboard/employee', emp1);
     assert.equal(empDash.stats.completedTasks, 1);
     await api('/dashboard/manager', emp1, undefined, 403);
 
     // Cleanup via admin
     await api(`/tasks/${task._id}`, admin, undefined, 200, 'DELETE');
+    await api(`/teams/${team._id}`, admin, undefined, 200, 'DELETE');
   });
 
-  await t.test('teams and users enforce permissions and self-delete guard', async () => {
+  await t.test('teams and users enforce permissions, self-delete guard, and live JWT role/deletion recheck', async () => {
     const admin = await login(adminUser.email);
     const emp1 = await login('emp1@example.test');
     const emp1Id = (await api('/auth/me', emp1))._id;
@@ -148,5 +183,17 @@ test('ClientFlow API integration tests', async (t) => {
     const removed = await api(`/teams/${team._id}/members/${emp1Id}`, admin, undefined, 200, 'PUT');
     assert.equal(removed.team.members.length, 1);
     await api(`/teams/${team._id}`, admin, undefined, 200, 'DELETE');
+
+    // Live role recheck: demoting manager revokes manager endpoints immediately using the SAME JWT
+    const tempMgr = await api('/auth/register', null, { name: 'Temp Mgr', email: 'tempmgr@example.test', password }, 201);
+    await api(`/users/${tempMgr._id}`, admin, { role: 'manager' }, 200, 'PUT');
+    const tempMgrToken = await login('tempmgr@example.test');
+    await api('/teams', tempMgrToken, undefined, 200);
+    await api(`/users/${tempMgr._id}`, admin, { role: 'employee' }, 200, 'PUT');
+    await api('/teams', tempMgrToken, undefined, 403);
+
+    // Account deletion immediately invalidates existing JWT
+    await api(`/users/${tempMgr._id}`, admin, undefined, 200, 'DELETE');
+    await api('/auth/me', tempMgrToken, undefined, 401);
   });
 });
